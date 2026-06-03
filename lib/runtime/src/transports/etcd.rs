@@ -4,6 +4,8 @@
 use crate::runtime::Runtime;
 use anyhow::{Context, Result};
 
+use std::fs::File;
+use std::io::Read;
 use async_nats::jetstream::kv;
 use derive_builder::Builder;
 use derive_getters::Dissolve;
@@ -587,12 +589,24 @@ impl Default for ClientOptions {
             std::env::var(env_etcd::auth::ETCD_AUTH_CLIENT_CERT),
             std::env::var(env_etcd::auth::ETCD_AUTH_CLIENT_KEY),
         ) {
+	    let mut f_ca = File::open(&ca).unwrap();
+	    let mut buffer_ca = Vec::new();
+	    f_ca.read_to_end(&mut buffer_ca).expect(format!("failed to read CA file {}", ca).as_str());
+
+	    let mut f_cert = File::open(&cert).unwrap();
+	    let mut buffer_cert = Vec::new();
+	    f_cert.read_to_end(&mut buffer_cert).expect(format!("failed to read client cert file {}", cert).as_str());
+
+	    let mut f_key = File::open(&key).unwrap();
+	    let mut buffer_key = Vec::new();
+	    f_key.read_to_end(&mut buffer_key).expect(format!("failed to read client key file {}", key).as_str());
+
             // TLS is set
             connect_options = Some(
                 ConnectOptions::new().with_tls(
                     TlsOptions::new()
-                        .ca_certificate(Certificate::from_pem(ca))
-                        .identity(Identity::from_pem(cert, key)),
+                        .ca_certificate(Certificate::from_pem(buffer_ca))
+                        .identity(Identity::from_pem(buffer_cert, buffer_key)),
                 ),
             );
         }
