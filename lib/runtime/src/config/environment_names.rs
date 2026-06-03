@@ -141,6 +141,15 @@ pub mod nats {
 
         /// Path to NATS credentials file
         pub const NATS_AUTH_CREDENTIALS_FILE: &str = "NATS_AUTH_CREDENTIALS_FILE";
+
+        /// Path to CA certificate for NATS TLS
+        pub const NATS_AUTH_CA: &str = "NATS_AUTH_CA";
+
+        /// Path to client certificate for NATS TLS
+        pub const NATS_AUTH_CLIENT_CERT: &str = "NATS_AUTH_CLIENT_CERT";
+
+        /// Path to client key for NATS TLS
+        pub const NATS_AUTH_CLIENT_KEY: &str = "NATS_AUTH_CLIENT_KEY";
     }
 
     /// NATS stream configuration

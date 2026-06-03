@@ -9,18 +9,25 @@
 //!
 //! For authentication, the following environment variables are used and prioritized in the following order:
 //!
+//! - `NATS_AUTH_CA`: the path to a CA certificate file for TLS to validate the server certificate (.pem)
+//! - `NATS_AUTH_CLIENT_CERT`: the path to a client TLS certificate to present (.pem)
+//! - `NATS_AUTH_CLIENT_KEY`: the path to a client TLS private key (.pem)
 //! - `NATS_AUTH_USERNAME`: the username for authentication
 //! - `NATS_AUTH_PASSWORD`: the password for authentication
 //! - `NATS_AUTH_TOKEN`: the token for authentication
 //! - `NATS_AUTH_NKEY`: the nkey for authentication
 //! - `NATS_AUTH_CREDENTIALS_FILE`: the path to the credentials file
+
 //!
+//! Note: `NATS_AUTH_CA`, `NATS_AUTH_CLIENT_CERT` and `NATS_AUTH_CLIENT_KEY` must be used together to
+//!       enable TLS for the NATS connection.
 //! Note: `NATS_AUTH_USERNAME` and `NATS_AUTH_PASSWORD` must be used together.
 use crate::metrics::MetricsHierarchy;
 use crate::protocols::EndpointId;
 
 use anyhow::Result;
 use async_nats::connection::State;
+use async_nats::rustls::pki_types::pem::PemObject;
 use async_nats::{Subscriber, client, jetstream};
 use async_trait::async_trait;
 use bytes::Bytes;
@@ -320,6 +327,31 @@ impl ClientOptions {
             NatsAuth::CredentialsFile(path) => {
                 async_nats::ConnectOptions::with_credentials_file(path).await?
             }
+            NatsAuth::TlsCaClientCert(ca_cert_path, client_cert_path, client_key_path) => {
+                let mut root_store = async_nats::rustls::RootCertStore::empty();
+                root_store.add_parsable_certificates(
+                    async_nats::rustls::pki_types::CertificateDer::pem_file_iter(ca_cert_path)
+                        .expect("could not read ca cert file")
+                        .map(|result| result.unwrap()),
+                );
+
+                let client_cert_chain =
+                    async_nats::rustls::pki_types::CertificateDer::pem_file_iter(client_cert_path)
+                        .expect("could not read client cert file")
+                        .map(|result| result.unwrap())
+                        .collect();
+                let client_key =
+                    async_nats::rustls::pki_types::PrivateKeyDer::from_pem_file(client_key_path)
+                        .expect("could not read client key file");
+
+                let tls_client = async_nats::rustls::ClientConfig::builder()
+                    .with_root_certificates(root_store)
+                    .with_client_auth_cert(client_cert_chain, client_key)?;
+
+                async_nats::ConnectOptions::new()
+                    .require_tls(true)
+                    .tls_client_config(tls_client)
+            }
         };
 
         let (client, _) = build_in_runtime(
@@ -354,6 +386,7 @@ pub enum NatsAuth {
     Token(String),
     NKey(String),
     CredentialsFile(PathBuf),
+    TlsCaClientCert(String, String, String),
 }
 
 impl std::fmt::Debug for NatsAuth {
@@ -365,12 +398,25 @@ impl std::fmt::Debug for NatsAuth {
             NatsAuth::Token(_token) => write!(f, "Token(<redacted>)"),
             NatsAuth::NKey(_nkey) => write!(f, "NKey(<redacted>)"),
             NatsAuth::CredentialsFile(path) => write!(f, "CredentialsFile({:?})", path),
+            NatsAuth::TlsCaClientCert(ca_cert_path, client_cert_path, client_key_path) => write!(
+                f,
+                "TlsCaClientCert({}, {}, {})",
+                ca_cert_path, client_cert_path, client_key_path
+            ),
         }
     }
 }
 
 impl Default for NatsAuth {
     fn default() -> Self {
+        if let (Ok(ca_cert_path), Ok(client_cert_path), Ok(client_key_path)) = (
+            std::env::var(env_nats::auth::NATS_AUTH_CA),
+            std::env::var(env_nats::auth::NATS_AUTH_CLIENT_CERT),
+            std::env::var(env_nats::auth::NATS_AUTH_CLIENT_KEY),
+        ) {
+            return NatsAuth::TlsCaClientCert(ca_cert_path, client_cert_path, client_key_path);
+        }
+
         if let (Ok(username), Ok(password)) = (
             std::env::var(env_nats::auth::NATS_AUTH_USERNAME),
             std::env::var(env_nats::auth::NATS_AUTH_PASSWORD),
