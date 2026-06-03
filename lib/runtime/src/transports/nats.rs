@@ -344,6 +344,8 @@ impl ClientOptions {
                     async_nats::rustls::pki_types::PrivateKeyDer::from_pem_file(client_key_path)
                         .expect("could not read client key file");
 
+                let _ = async_nats::rustls::crypto::aws_lc_rs::default_provider().install_default();
+
                 let tls_client = async_nats::rustls::ClientConfig::builder()
                     .with_root_certificates(root_store)
                     .with_client_auth_cert(client_cert_chain, client_key)?;
